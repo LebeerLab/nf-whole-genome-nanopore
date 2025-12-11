@@ -22,6 +22,7 @@ process CLASSIFICATION {
     --cpus ${task.cpus} \
     --pplacer_cpus 1 \
     --scratch_dir tmp \
+    --extension .fasta \
     $fastani
     
     cat <<-END_VERSIONS > versions.yml
@@ -58,7 +59,8 @@ workflow classification {
     main:
       
         ch_versions = Channel.empty()
-        CLASSIFICATION(contigs, file(gtdb_db), file(mash_db))
+        all_contigs = contigs.map{s -> s[1]}.collect()
+        CLASSIFICATION(all_contigs, file(gtdb_db), file(mash_db))
         ch_versions = ch_versions.mix(
             CLASSIFICATION.out.versions.first()
         )

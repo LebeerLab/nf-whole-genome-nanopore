@@ -3,7 +3,7 @@ process CHOP_CHOP {
     tag "$id"
 
     conda "bioconda::porechop"
-    container 'staphb/porechop:0.2.4'    
+    container 'TheOaphidian/porechop:0.2.4-pigz'    
     errorStrategy 'ignore'
 
     input: 

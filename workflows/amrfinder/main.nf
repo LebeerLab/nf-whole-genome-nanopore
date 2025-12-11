@@ -19,9 +19,8 @@ workflow amrfinder {
     ch_versions = ch_versions.mix(
         AMR_FINDER.out.versions.first()
     )
-    AMR_FINDER.out.amr
-        .collectFile(name: 'amrfinder_results.tsv', storeDir: params.outdir, keepHeader: true)        
     
     emit:
+        amrfinder = AMR_FINDER.out.amr
         versions = ch_versions
 }
