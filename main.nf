@@ -26,19 +26,22 @@ process FLYE {
 
     output:
     tuple val(id), path("*.fna"), emit: assembly
-    tuple val(id), path("out_nano/*.gfa"), emit: graph
-    tuple val(id), path("out_nano/*.txt"), emit: info
-    tuple val(id), path("out_nano/*.log"), emit: log
+    tuple val(id), path("*.gfa"), emit: graph
+    tuple val(id), path("*_assembly_info.txt"), emit: info
+    tuple val(id), path("flye.log"), emit: log
     
 
     script:
     """
     mkdir -p out_nano
-    flye --nano-raw $fastq \
+    flye --nano-hq $fastq \
     --out-dir out_nano \
     --threads $task.cpus
     cp .command.log out_nano/${id}.log
     sed -s 's/>/>${id}_/g' out_nano/assembly.fasta > ${id}.fna
+    mv out_nano/assembly_graph.gfa ${id}_assembly_graph.gfa
+    mv out_nano/assembly_info.txt ${id}_assembly_info.txt
+    mv out_nano/flye.log flye.log
     """
 
 }
@@ -60,7 +63,12 @@ process MEDAKA {
     script:
     """
     export PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True'
-    medaka_consensus -i $fastq -d $assembly -o medaka_out -t $task.cpus
+    medaka_consensus \
+    -i $fastq \
+    -d $assembly \
+    -o medaka_out \
+    --bacteria \
+    -t $task.cpus
     mv medaka_out/consensus.fasta ${id}_consensus.fasta
     """
 }
@@ -147,6 +155,9 @@ workflow first_pass {
   emit:
   porechop = CHOP_CHOP.out.log
   flye_assembly = FLYE.out.assembly
+  flye_graph = FLYE.out.graph
+  flye_info = FLYE.out.info 
+  flye_log = FLYE.out.log
   polished = MEDAKA.out
   
 }
@@ -221,6 +232,9 @@ workflow {
   publish:
   porechop = first_pass.out.porechop
   flye = first_pass.out.flye_assembly
+  flye_graph = first_pass.out.flye_graph
+  flye_info = first_pass.out.flye_info
+  flye_log = first_pass.out.flye_log
   assembly = final_assemblies
   classification = classification.out.classif
   annotation = ANNOTATION.out.annotation
@@ -234,6 +248,20 @@ output {
     // individual results
     flye {
         path { id,assembly -> "${id}/draft_assembly"}
+        mode 'copy'
+    }
+
+    flye_graph {
+        path { id, graph -> "${id}/draft_assembly" }
+        mode 'copy'
+    }
+
+    flye_log {
+        path { id, log -> "${id}/draft_assembly" }
+        mode 'copy'
+    }
+    flye_info {
+        path { id, info -> "${id}/draft_assembly" }
         mode 'copy'
     }
     assembly {
