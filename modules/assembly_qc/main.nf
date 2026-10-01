@@ -1,9 +1,9 @@
-OUTPUT = "results"
-GUNCDB = null
+
+params.output = "results"
+params.guncdb = null
 
 process CHECKM {
-    container "nanozoo/checkm:latest"
-
+    container "theoaphidian/checkm:latest"
     tag "${pair_id}" 
     label 'big_mem'
 
@@ -41,7 +41,7 @@ process DETECT_CHIMERS_CONTAMINATION {
 
     script:
     """
-    gunc run --input_dir . -r ${guncdb} \
+    gunc run --input_dir . -r ${params.guncdb} \
         --file_suffix .fa \
         --threads ${task.cpus}        
 

@@ -3,7 +3,9 @@ include { CHOP_CHOP } from './modules/porechop'
 include { ANNOTATION } from './modules/annotation'
 include { ANTISMASH } from './modules/antismash'
 
-include { amrfinder } from './workflows/amrfinder'
+//include { amrfinder } from './workflows/amrfinder'
+include { AMR_FINDER_UPDATE_DB; AMR_FINDER; search_amr_genes } from './modules/amr'
+
 include { classification } from './workflows/classification'
 include { assembly_qc } from './workflows/qc'
 
@@ -15,6 +17,7 @@ params.bakta_db = null
 process FLYE {
     tag "$id"
     
+    maxForks 1    
     conda "bioconda::flye"
     container 'staphb/flye:2.9.6'
 
@@ -43,6 +46,8 @@ process FLYE {
 process MEDAKA {
     tag "$id"
     
+    maxForks 1
+    
     conda "bioconda::medaka"
     container 'staphb/medaka:2.1.1'
 
@@ -54,6 +59,7 @@ process MEDAKA {
 
     script:
     """
+    export PYTORCH_CUDA_ALLOC_CONF='expandable_segments:True'
     medaka_consensus -i $fastq -d $assembly -o medaka_out -t $task.cpus
     mv medaka_out/consensus.fasta ${id}_consensus.fasta
     """
@@ -130,7 +136,13 @@ workflow first_pass {
 
   reads_and_assembly = long_reads.join(FLYE.out.assembly)
 
-  MEDAKA(reads_and_assembly)
+  flye_finished = reads_and_assembly
+  flye_finished
+    .toList()
+    .flatMap()
+    .set{ reads_and_assembly_finished }
+
+  MEDAKA(reads_and_assembly_finished)
 
   emit:
   porechop = CHOP_CHOP.out.log
@@ -145,7 +157,7 @@ workflow {
         .fromPath(params.samplesheet)
         .splitCsv(header: true, sep:"\t")
         .take( params.debug ? 2 : -1 )
-        .map( s -> tuple( s.isolate, s.reads.tokenize( ';' )))
+        .map{ s -> tuple( s.isolate, s.reads.tokenize( ';' ))}
         .branch{
           v ->
             nanopore: v[1].size() == 1
@@ -174,12 +186,11 @@ workflow {
     .map{ s -> tuple(s[0], s[2])}
   final_assemblies = polypolish.out.polished.mix(single_pass)
 
-  amrfinder(final_assemblies)
+  if (!params.skip_amr) {
+        search_amr_genes(final_assemblies)
+    }
   
   classification(final_assemblies, file(params.mash_db), file(params.gtdb_db))
-
-  amrfinder.out.amrfinder
-        .collectFile(name: 'amrfinder_results.tsv', storeDir: params.outdir, keepHeader: true)
 
   assembly_qc(final_assemblies, params.gunc_db)
         .collectFile(
@@ -219,21 +230,27 @@ workflow {
 
 output {
 
-    porechop {}
+    porechop { mode 'copy' }
     // individual results
     flye {
         path { id,assembly -> "${id}/draft_assembly"}
+        mode 'copy'
     }
     assembly {
         path { id, assembly -> "${id}/assembly" }
+        mode 'copy'
     }
     annotation {
         path { id, assembly -> "${id}" }
+        mode 'copy'
     }
     antismash {
         path { id, result -> "${id}" }
+        mode 'copy'
     }
     //shared results
-    classification {}
+    classification {
+       mode 'copy'
+    }
 
 }

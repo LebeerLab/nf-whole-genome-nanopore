@@ -1,7 +1,7 @@
-BASE_MODEL = null
-DORADO = null
-INPUT_EXT = "fast5"
-BARCODE = "SQK-NBD114-24"
+params.base_model = null
+params.dorado = null
+params.input_ext = "fast5"
+params.barcode = "SQK-NBD114-24"
 
 process FAST5_TO_POD5 {
 
@@ -29,15 +29,19 @@ process DORADO_BASECALL {
     cpus 20
 
     input:
+    path(dorado)
+    path(model)
     tuple val(id), path(pod5_files)
 
     output:
-    tuple val(id), path("$id-duplex.fastq"), emit: duplex_fastq
+    tuple val(id), path("$id-duplex.bam"), emit: bam
 
     script:
     """
-    $params.dorado/bin/dorado duplex $params.dorado/models/$params.base_model \
-        . --emit-fastq -b 64 > $id-duplex.fastq
+    ./dorado basecaller $model . \
+        --kit-name $params.barcode \
+       --device cuda:0 \
+       > $id-duplex.bam
     """
 }
 
@@ -46,28 +50,35 @@ process DORADO_BARCODE {
     publishDir "$launchDir/data/fastq", mode: 'copy'
     cpus 20
 
-    input: tuple val(id), path(fastq)
+    input: 
+    path(dorado)
+    tuple val(id), path(bam)
 
-    output: tuple val(id), path("*.fastq"), emit: barcoded_fastq
+    output: tuple val(id), path("demux"), emit: barcoded
 
     script:
     """
-    $params.dorado/bin/dorado demux \
-    --output-dir . \
-    --kit-name $params.BARCODE \
+    ./dorado demux \
+    --output-dir demux \
     --threads $task.cpus \
+    --no-classify \
     --emit-fastq \
-    $fastq
+    $bam
     """
 }
 
+
+
 workflow BASECALL {
 
-    take: reads
+    take: 
+    dorado
+    model
+    reads
 
     main:
     
-    if (params.INPUT_EXT == "fast5") {
+    if (params.input_ext == "fast5") {
         FAST5_TO_POD5(reads)
             .map{ tuple( it[0].toString().tokenize("-")[0], it[1] )}
             .groupTuple()
@@ -81,9 +92,15 @@ workflow BASECALL {
       pod5_per_barcode = reads
     }
 
-    DORADO_BASECALL(pod5_per_barcode)
+    dorado = Channel.fromPath(params.dorado + "/bin/dorado")
+    model = Channel.fromPath(params.dorado + "/models/" + params.base_model)
+
+    DORADO_BASECALL(dorado, model, pod5_per_barcode)
+    DORADO_BARCODE(dorado, DORADO_BASECALL.out.bam)
     
     emit:
-    fastq = DORADO_BASECALL.out.duplex_fastq
+    fastq = DORADO_BARCODE.out.barcoded
 
 }
+
+
